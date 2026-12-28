@@ -1,0 +1,16 @@
+{
+  "open": true,
+  "elements": [
+    {"layout": "row", "align": "center", "gap": 10, "anchor": "topLeft", "position": [20, 20], "padding": [16, 8],
+     "color": "#00000080", "radius": 22, "children": [
+      {"size": [16, 16], "radius": 8, "color": "#F5CD30"},
+      {"type": "text", "text": "{coins}", "textSize": 24}
+    ]},
+    {"anchor": "bottomLeft", "position": [20, -20], "gap": 6, "children": [
+      {"type": "text", "text": "Arremesso", "textSize": 16, "shadow": true},
+      {"type": "bar", "value": "{throwReady}", "size": [180, 12], "color": "#DA8541"}
+    ]},
+    {"type": "text", "text": "Esc: menu    Tab: placar    F: arremessar    G: dançar    E: entrar no carro e sair", "anchor": "bottom", "position": [0, -20],
+     "textSize": 16, "color": "#FFFFFFCC", "shadow": true}
+  ]
+}

@@ -1,0 +1,7 @@
+/build/
+/.vs/
+/.vscode/
+/export/
+# Só a demonstração faz parte do projeto.
+/games/*
+!/games/demo/

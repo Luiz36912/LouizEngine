@@ -1,0 +1,26 @@
+// Tabela de texturas e amostradores, igual para todos os shaders (vk_textures.cpp).
+[[vk::binding(0, 0)]] Texture2DArray<float> depthTextures[];
+[[vk::binding(0, 0)]] Texture2DArray<float4> colorTextures[]; // mesma tabela, outro tipo de conteúdo
+[[vk::binding(1, 0)]] SamplerComparisonState shadowSampler;
+[[vk::binding(2, 0)]] SamplerState colorSampler;
+[[vk::binding(3, 0)]] SamplerState clampSampler; // para imagens do tamanho da tela
+
+float3 srgbToLinear(float3 color) {
+    return select(color <= 0.04045, color / 12.92, pow((color + 0.055) / 1.055, 2.4));
+}
+
+float3 linearToSrgb(float3 color) {
+    return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
+}
+
+// O contrário do que post.slang faz com as cores: o que sai daqui aparece na tela como a cor dada.
+float3 undoScreen(float3 color) {
+    const float highest = max(color.r, max(color.g, color.b));
+    if (highest > 0.76) { // lá, o que é claro demais se aproxima do branco aos poucos
+        const float top = min(highest, 0.965), room = 0.24;
+        const float peak = room * room / (1 - top) - room + 0.76, white = 1 - 1 / (0.15 * (peak - top) + 1);
+        color = max(min(color, top) - top * white, 0) / (1 - white) * peak / top;
+    }
+    const float lowest = min(color.r, min(color.g, color.b));
+    return color + (lowest < 0.04 ? sqrt(lowest / 6.25) - lowest : 0.04);
+}

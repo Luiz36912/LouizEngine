@@ -1,0 +1,22 @@
+{
+  "modal": true,
+  "order": 2,
+  "back": "close",
+  "elements": [
+    {"fill": "both", "color": "#00000099"},
+    {"anchor": "center", "size": [380, 0], "padding": 28, "gap": 12, "color": "#1B1F27F2", "radius": 16, "children": [
+      {"type": "text", "text": "Demonstração", "textSize": 32, "align": "center", "fill": "width"},
+      {"type": "text", "text": "Seu nome", "textSize": 16, "color": "#FFFFFFAA"},
+      {"type": "input", "name": "name", "text": "{name}", "maxLength": 20, "click": "rename", "fill": "width"},
+      {"type": "text", "text": "Câmera", "textSize": 16, "color": "#FFFFFFAA"},
+      {"layout": "row", "gap": 8, "fill": "width", "children": [
+        {"items": "cameras", "type": "button", "text": "{label}", "click": "camera {id}", "color": "{color}",
+         "textSize": 16, "padding": [6, 9], "fill": "width"}
+      ]},
+      {"type": "button", "text": "Ver o vídeo", "click": "video", "color": "#3A404C", "fill": "width"},
+      {"type": "button", "text": "Configurações", "click": "settings", "color": "#3A404C", "fill": "width"},
+      {"type": "button", "text": "Continuar", "click": "close", "fill": "width"},
+      {"type": "button", "text": "Sair do jogo", "click": "@quit", "color": "#8C3434", "fill": "width"}
+    ]}
+  ]
+}

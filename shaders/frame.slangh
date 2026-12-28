@@ -1,0 +1,135 @@
+// Dados compartilhados com engine/renderer (mesmos layouts em C++).
+static const uint kCascadeCount = 4;
+static const uint kSunMaps = kCascadeCount + 1; // e a larga, em volta da câmera
+static const uint kProbeLevels = 3;
+static const uint kPanoramaLevels = 6;
+static const uint kTraceLevels = 9;
+static const uint3 kLampCells = uint3(16, 9, 24); // LampGrid
+static const uint kLampCountBits = 12;
+static const float kLampSliceScale = 23.0 / 8.0;
+static const float kLampSliceBias = 1;
+
+struct Vertex {
+    float3 position;
+    uint normal;
+    float2 uv;
+};
+
+// Ossos que um vértice segue: 4 índices de 16 bits e 4 pesos de 8.
+struct SkinVertex {
+    uint bones01;
+    uint bones23;
+    uint weights;
+};
+
+// Quanto um vértice muda em uma forma inteira.
+struct ShapeVertex {
+    float3 position;
+    uint normal; // 10 bits por eixo, de -2 a 2
+};
+
+struct Bone { // linhas de uma matriz 3x4
+    float4 rows[3];
+};
+
+struct Instance {
+    float3 position;
+    uint color;
+    float4 rotation;
+    float3 scale;
+    uint texture; // 0 = sem textura
+    uint surface; // aspereza e metal, 8 bits cada; pose, 16 bits
+    float glow; // negativa: a luz vem de studios[-glow - 1], e não da cena
+    uint maps; // o relevo e, nos 16 bits de cima, a aspereza e o metal; 0 = sem
+    uint shift; // quanto as imagens estão fora do lugar, para a direita e para baixo delas: 16 bits cada, de 0 a 1
+};
+
+// A luz só de um objeto, em cores da tela: a de todos os lados e três com direção.
+struct StudioLight {
+    float4 toward; // só xyz
+    float4 color;
+};
+struct Studio {
+    float4 ambient;
+    StudioLight lights[3];
+};
+
+struct Lamp {
+    float3 position;
+    float range;
+    float3 color;
+    float coneScale;
+    float3 direction;
+    float coneOffset;
+    uint shadowLayer; // a primeira, mais 1; 0 = sem sombra
+    uint shadowFaces; // 1 ou 6
+    float shadowStrength;
+    float shadowTexel; // tamanho a cada unidade de distância
+    uint sceneryLayer; // só nas pintadas: idem shadowLayer, com o cenário
+    float painted; // acima de 0, a luz dela já está na cor do cenário; quanto chega ali por outros lados
+    float size; // raio da luz
+    uint reserved;
+};
+
+struct ProbeLevel { // uma grade de LightProbes
+    int3 first; // o primeiro ponto, em espaçamentos
+    float spacing;
+};
+
+// Uma vista de captura: um lado do cubo em volta de um ponto, desenhado em um pedaço da imagem.
+struct CaptureFace {
+    float3 center;
+    uint face; // +X -X +Y -Y +Z -Z
+    float2 scale;
+    float2 offset;
+    Lamp* lamps; // as que contam para este ponto
+    uint lampCount;
+    uint sharp; // 1 = com a sombra detalhada do sol
+};
+
+struct FrameData {
+    float4x4 viewProjection;
+    float4x4 shadowViewProjection[kSunMaps];
+    float4 cascadeFar;
+    float4 cascadeTexel;
+    float4 eye; // w = plano próximo
+    float4 forward;
+    float4 right; // até a borda da tela, à distância 1
+    float4 up;
+    float4 toSun;
+    float4 sunColor;
+    float4 ambientSky;
+    float4 ambientGround;
+    float4 sky;
+    float4 horizon; // w = densidade da névoa
+    float2 cellsPerPixel;
+    uint shadowMap;
+    float shadowTexelUv;
+    uint softShadows;
+    uint occlusion; // 0 = não calculada
+    uint occlusionDepth;
+    uint lampCount; // 0 = os ponteiros abaixo não valem
+    Lamp* lamps;
+    uint* lampCells;
+    uint* lampEntries;
+    float4x4* lampShadowViewProjection; // uma por camada
+    uint lampShadowMap;
+    float lampShadowTexelUv;
+    float time; // segundos, para o que se mexe sozinho
+    float focus; // nas câmeras retas, a distância até o plano observado; 0 nas outras
+    ProbeLevel probeLevels[kProbeLevels];
+    float3 panoramaCenter;
+    float indirect; // quanto a luz indireta das sondas vale; 0 = a mesma luz do ambiente em todo lugar
+    uint probeLight;
+    uint probeSight;
+    uint wideShadowMap;
+    float wideTexel; // no mundo
+    uint panorama[kPanoramaLevels]; // do mais nítido ao mais borrado; o primeiro 0 = sem panorama
+    uint panoramaCount;
+    uint panoramaSize; // lado do primeiro, sem a moldura
+    uint trace[kTraceLevels]; // onde o reflexo não bate em nada: em cada texel, a maior e a menor proximidade; sem moldura
+    uint traceCount;
+    Studio* studios;
+    uint paintedLamps; // quantas pintadas fazem sombra; 0 = nenhuma
+    uint3 reserved;
+};

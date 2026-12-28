@@ -1,0 +1,12 @@
+1
+00:00:00,600 --> 00:00:02,800
+Era uma vez uma bola
+que queria ver o mundo.
+
+2
+00:00:03,000 --> 00:00:05,200
+Pulou de colina em colina...
+
+3
+00:00:05,800 --> 00:00:08,400
+...até encontrar a sua engine.

@@ -1,0 +1,12 @@
+1
+00:00:00,600 --> 00:00:02,800
+Once upon a time, a ball
+wanted to see the world.
+
+2
+00:00:03,000 --> 00:00:05,200
+It hopped from hill to hill...
+
+3
+00:00:05,800 --> 00:00:08,400
+...until it found its engine.

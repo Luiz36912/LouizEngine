@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "settings": {"shadowDistance":160,"music":"sounds/music.wav","musicVolume":0.35},
+  "entities": [
+    {"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Terreno"},"Body":{"shape":"terrain","friction":0.9},"Terrain":{"asset":"terrains/valley.terrain","texture1":"textures/meadow.png","texture2":"textures/earth.png","texture3":"textures/rock.png","normalMap3":"textures/rock_normal.png"},"Grass":{}},"children":[{"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Árvores"},"Plants":{"asset":"models/tree.glb","spacing":5.5,"sink":0.1},"Body":{"shape":"plants","size":[0.7,4,0.7]}}},{"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Pedras"},"Plants":{"asset":"models/rock.glb","channel":3,"spacing":9,"minSize":0.4,"maxSize":1.8,"maxSlope":60,"seed":5},"Body":{"shape":"plants","size":[1.4,0.5,1.4]}}}]},
+    {"object":"car.json","components":{"Transform":{"position":[9,0.9,5],"rotation":[0,-90,0]}}},
+    {"object":"portal.json","components":{"Transform":{"position":[0,0,-12]},"Name":{"value":"Saída"}}},
+    {"components":{"Transform":{"position":[-7,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[-5,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[-3,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[-1,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[1,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[3,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[5,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"components":{"Transform":{"position":[7,1.02,11],"scale":[1,1,1]},"Spawn":{}}},
+    {"object":"coin.json","components":{"Transform":{"position":[66,6.139,0]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[69.282,12.382,40]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[33,8.473,57.158]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[0,1.2,52]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-33,1.2,57.158]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-69.282,6.364,40]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-66,3.845,0]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-45.033,6.547,-26]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-33,7.142,-57.158]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[0,7.741,-80]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[33,5.859,-57.158]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[45.033,4.927,-26]}}},
+    {"components":{"Transform":{"position":[-34,20,34],"rotation":[-18,-45,0],"scale":[1,1,1]},"Name":{"value":"Mirante"}}}
+  ]
+}

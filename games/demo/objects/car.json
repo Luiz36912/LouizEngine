@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "settings": {},
+  "entities": [
+    {"networked":true,"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Carro"},"Model":{"asset":"models/car.glb","color":"#C4281C"},"Vehicle":{},"Body":{"motion":"dynamic","mass":1100,"size":[1.8,0.5,4.1],"hitSound":"sounds/hit.wav"},"Script":{"asset":"car.luau"}},"children":[{"components":{"Transform":{"position":[-0.86,-0.2,-1.3],"scale":[1,1,1]},"Name":{"value":"Roda"},"Model":{"asset":"models/wheel.glb"},"Wheel":{"steer":32}}},{"components":{"Transform":{"position":[0.86,-0.2,-1.3],"scale":[1,1,1]},"Name":{"value":"Roda"},"Model":{"asset":"models/wheel.glb"},"Wheel":{"steer":32}}},{"components":{"Transform":{"position":[-0.86,-0.2,1.3],"scale":[1,1,1]},"Name":{"value":"Roda"},"Model":{"asset":"models/wheel.glb"},"Wheel":{"drive":true}}},{"components":{"Transform":{"position":[0.86,-0.2,1.3],"scale":[1,1,1]},"Name":{"value":"Roda"},"Model":{"asset":"models/wheel.glb"},"Wheel":{"drive":true}}},{"components":{"Transform":{"position":[-0.42,0.62,0.3],"scale":[1,1,1]},"Name":{"value":"Banco"},"Seat":{"driver":true}}},{"components":{"Transform":{"position":[0.42,0.62,0.3],"scale":[1,1,1]},"Name":{"value":"Banco"},"Seat":{"exit":[2,0,0]}}}]}
+  ]
+}

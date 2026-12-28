@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "settings": {},
+  "entities": [
+    {"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Terreno"},"Body":{"shape":"terrain","friction":0.9},"Terrain":{"asset":"terrains/world_1_0.terrain","texture1":"textures/meadow.png","texture2":"textures/earth.png","texture3":"textures/rock.png","normalMap3":"textures/rock_normal.png"},"Grass":{}},"children":[{"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Árvores"},"Plants":{"asset":"models/tree.glb","spacing":5.5,"sink":0.1,"seed":3},"Body":{"shape":"plants","size":[0.7,4,0.7]}}},{"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Pedras"},"Plants":{"asset":"models/rock.glb","channel":3,"spacing":9,"minSize":0.4,"maxSize":1.8,"maxSlope":60,"seed":4},"Body":{"shape":"plants","size":[1.4,0.5,1.4]}}}]},
+    {"object":"coin.json","components":{"Transform":{"position":[12.505,35.266,-45]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[5.039,14.829,-15]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-5.039,16.559,15]}}},
+    {"object":"coin.json","components":{"Transform":{"position":[-12.505,17.324,45]}}}
+  ]
+}

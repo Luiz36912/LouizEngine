@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "settings": {},
+  "entities": [
+    {"networked":true,"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Gosma"},"Sprite":{"image":"pixel/slime.png","columns":4,"rows":4,"frames":4,"speed":7,"width":1.5,"height":1.5,"offset":[0,0.75,0]},"Body":{"trigger":true,"motion":"kinematic","size":[1.1,0.9,1],"offset":[0,0.45,0]},"Script":{"asset":"slime.luau","values":{"path":5}},"Particles":{"rate":0,"burst":18,"life":0.5,"speed":4,"spread":360,"gravity":12,"size":0.16,"endSize":0.05,"color":"#E2A4FA","endColor":"#B25EDC","glow":1}}}
+  ]
+}

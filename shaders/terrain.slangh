@@ -1,0 +1,32 @@
+// Relevo de um terreno. Mesmos layouts em engine/renderer/src/terrain_pass.cpp.
+static const float kMorphStart = 0.85; // engine/terrain/lod.h
+
+struct GroundLayer {
+    uint color;
+    uint texture;   // 0 = só a cor
+    uint normalMap; // 0 = liso
+    uint reserved;
+};
+
+struct Terrain {
+    float3 origin; // o centro, no mundo
+    float cell;
+    float* heights; // side + 1 por fileira
+    uint* plants;   // quantidade de cada uma das 4, em 8 bits
+    uint side;
+    float detail; // até onde vai o nível 0
+    uint normals; // textura com x e z da normal de cada ponto
+    uint ground;  // textura com quanto há de cada chão
+    float tile;
+    float roughness;
+    uint cliff; // de 1 a 4; 0 = nenhum
+    float cliffAngle;
+    GroundLayer layers[4];
+};
+
+uint pointIndex(Terrain* terrain, uint2 at) { return at.y * (terrain.side + 1) + at.x; }
+
+float3 pointPlace(Terrain* terrain, uint2 at) {
+    const float2 flat = (float2(at) - terrain.side * 0.5) * terrain.cell;
+    return terrain.origin + float3(flat.x, terrain.heights[pointIndex(terrain, at)], flat.y);
+}

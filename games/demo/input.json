@@ -1,0 +1,21 @@
+{
+  "actions": {
+    "jump": ["Space", "PadSouth"],
+    "throw": ["F", "PadWest"],
+    "dance": ["G", "PadRightShoulder"],
+    "use": ["E", "PadEast"],
+    "handbrake": ["Space", "PadSouth"],
+    "turnCamera": ["MouseRight"],
+    "menu": ["Escape", "PadStart"],
+    "score": ["Tab", "PadBack"],
+    "testPad": ["PadNorth"],
+    "up": ["E", "PadRightTrigger"],
+    "down": ["Q", "PadLeftTrigger"],
+    "fast": ["Shift", "PadLeftShoulder"]
+  },
+  "sticks": {
+    "move": {"up": ["W", "Up"], "down": ["S", "Down"], "left": ["A", "Left"], "right": ["D", "Right"], "pad": "left"},
+    "drive": {"up": ["W", "Up"], "down": ["S", "Down"], "left": ["A", "Left"], "right": ["D", "Right"], "pad": "left", "triggers": true},
+    "look": {"pad": "right"}
+  }
+}

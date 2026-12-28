@@ -1,0 +1,384 @@
+// Luz: sol com sombra, lâmpadas, ambiente e névoa. Depende de push.frame e textures.slangh.
+// As cores de luz já vêm divididas por pi: uma parede branca de frente para o sol tem a cor dele.
+
+#include "surroundings.slangh"
+
+struct Surface {
+    float3 position;
+    float3 normal;
+    float3 flat; // a mesma, sem o relevo da textura
+    float3 toEye;
+    float3 diffuse;  // cor espalhada em todas as direções
+    float3 specular; // cor do reflexo, visto de frente
+    float roughness;
+};
+
+// Separados porque o reflexo aparece inteiro mesmo em um vidro quase invisível.
+struct Lit {
+    float3 diffuse;
+    float3 specular;
+};
+
+// ---- ambiente
+
+float3 skyColor(float3 direction) {
+    return lerp(push.frame->horizon.rgb, push.frame->sky.rgb, pow(saturate(direction.y), 0.65));
+}
+
+// O que uma superfície refletiria na direção dada: céu ou chão, mais borrado se for áspera.
+float3 surroundings(float3 direction, float roughness) {
+    const float blur = 0.04 + roughness * 0.9;
+    const float3 above = lerp(skyColor(float3(direction.x, max(direction.y, 0), direction.z)), push.frame->ambientSky.rgb, roughness);
+    return lerp(push.frame->ambientGround.rgb, above, smoothstep(-blur, blur, direction.y));
+}
+
+// Parte da luz ambiente que vira reflexo (aproximação de Karis).
+float3 ambientReflection(float3 specular, float roughness, float facing) {
+    const float4 r = roughness * float4(-1, -0.0275, -0.572, 0.022) + float4(1, 0.0425, 1.04, -0.04);
+    const float a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+    return specular * (-1.04 * a + r.z) + 1.04 * a + r.w;
+}
+
+// A luz do ambiente quando não há nada em volta.
+float3 openLight(float3 normal) {
+    return lerp(push.frame->ambientGround.rgb, push.frame->ambientSky.rgb, normal.y * 0.5 + 0.5);
+}
+
+// mirrors, sempre uma constante: se a superfície pode refletir a forma das coisas. Sem isso, o shader fica bem menor.
+Lit ambientLight(Surface surface, float occlusion, bool mirrors) {
+    const float facing = saturate(dot(surface.normal, surface.toEye));
+    const float3 mirror = reflect(-surface.toEye, surface.normal);
+    const ReflectionSpread spread = {ddx(surface.position), ddy(surface.position), ddx(mirror), ddy(mirror)};
+    const float3 sky = surroundings(mirror, surface.roughness);
+    // O reflexo de uma superfície áspera é fraco e borrado: a luz que chega de frente basta.
+    const bool smooth = mirrors && surface.roughness < 0.65;
+    const Around open = {openLight(surface.normal), openLight(mirror), 1, 0};
+    const Around around = lightAround(surface.position, surface.normal, surface.flat, surface.toEye, mirror, smooth, open);
+    float3 reflection;
+    if (smooth) {
+        reflection = lerp(around.mirror, sky, around.open);
+        const float clear = 1 - smoothstep(0.45, 0.65, surface.roughness);
+        if (clear > 0 && push.frame->panorama[0] != 0) {
+            const float4 found = panoramaReflection(surface.position, surface.flat, mirror, surface.roughness, spread);
+            reflection = lerp(reflection, found.rgb, found.a * clear);
+        }
+    } else reflection = lerp(sky, around.light, around.known * min(push.frame->indirect, 1));
+    Lit lit;
+    lit.diffuse = surface.diffuse * around.light * occlusion;
+    lit.specular = ambientReflection(surface.specular, surface.roughness, facing) * reflection * occlusion;
+    return lit;
+}
+
+// Metade da resolução; junta só os vizinhos à mesma distância, para a borda não vazar.
+float occlusionAt(float2 pixel, float viewDepth) {
+    if (push.frame->occlusion == 0) return 1;
+    uint3 size;
+    colorTextures[push.frame->occlusion].GetDimensions(size.x, size.y, size.z);
+    const float2 place = pixel * 0.5 - 0.5;
+    const int2 corner = int2(floor(place));
+    const float2 blend = place - floor(place);
+    float sum = 0;
+    float total = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int2 offset = int2(i & 1, i >> 1);
+        const int4 texel = int4(clamp(corner + offset, 0, int2(size.xy) - 1), 0, 0);
+        const float depth = push.frame->eye.w / max(depthTextures[push.frame->occlusionDepth].Load(texel), 1e-7);
+        const float2 near = lerp(1 - blend, blend, float2(offset));
+        const float weight = (near.x * near.y + 0.01) / (0.02 + abs(depth - viewDepth) / (push.frame->focus > 0 ? 10 : viewDepth));
+        sum += colorTextures[push.frame->occlusion].Load(texel).r * weight;
+        total += weight;
+    }
+    return sum / total;
+}
+
+// ---- sombras: 1 = iluminado
+
+static const float kWideShadow = 1024; // lado do mapa largo; SurroundingsPass
+
+struct ShadowMap {
+    uint texture;
+    float texelUv;
+};
+
+float shadowTap(ShadowMap map, float2 uv, uint layer, float depth) {
+    return depthTextures[map.texture].SampleCmpLevelZero(shadowSampler, float3(uv, layer), depth);
+}
+
+// Média de 5x5 pontos do mapa em 9 leituras (Castaño, The Witness).
+float softShadow(ShadowMap map, float2 uv, uint layer, float depth) {
+    const float texel = map.texelUv;
+    const float2 place = uv / texel;
+    const float2 base = floor(place + 0.5);
+    const float2 s = place + 0.5 - base;
+    const float2 origin = (base - 0.5) * texel;
+    const float2 weights[3] = {4 - 3 * s, float2(7), 1 + 3 * s};
+    const float2 offsets[3] = {((3 - 2 * s) / weights[0] - 2) * texel, ((3 + s) / 7) * texel, (s / weights[2] + 2) * texel};
+    float sum = 0;
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x)
+            sum += weights[x].x * weights[y].y * shadowTap(map, origin + float2(offsets[x].x, offsets[y].y), layer, depth);
+    return sum / 144;
+}
+
+// texel: tamanho de um ponto do mapa no mundo, naquele lugar.
+float shadowAt(ShadowMap map, float4x4 toMap, uint layer, Surface surface, float texel, float facing) {
+    // Afastar o ponto da superfície evita que ela sombreie a si mesma.
+    const float reach = push.frame->softShadows != 0 ? 1.6 : 1;
+    const float3 offset = surface.flat * texel * reach * (1 + 2 * (1 - facing));
+    const float4 projected = mul(toMap, float4(surface.position + offset, 1));
+    const float3 place = projected.xyz / projected.w;
+    const float2 uv = place.xy * float2(0.5, -0.5) + 0.5;
+    if (push.frame->softShadows != 0) return softShadow(map, uv, layer, place.z);
+    return shadowTap(map, uv, layer, place.z);
+}
+
+// ---- sol
+
+float cascadeShadow(Surface surface, uint cascade, float facing) {
+    const ShadowMap map = { push.frame->shadowMap, push.frame->shadowTexelUv };
+    return shadowAt(map, push.frame->shadowViewProjection[cascade], cascade, surface, push.frame->cascadeTexel[cascade], facing);
+}
+
+float sunVisibility(Surface surface, float viewDepth, float facing) {
+    const float4 limits = push.frame->cascadeFar;
+    const float end = limits[kCascadeCount - 1];
+    if (viewDepth >= end) return 1;
+    uint cascade = 0;
+    for (uint i = 0; i < kCascadeCount - 1; ++i) cascade += viewDepth > limits[i] ? 1 : 0;
+    float lit = cascadeShadow(surface, cascade, facing);
+
+    // Mistura com a cascata seguinte no fim de cada uma, para a troca não aparecer.
+    const float start = max(limits[cascade] * 0.9, push.frame->focus > 0 ? limits[cascade] - (limits[1] - limits[0]) * 0.5 : 0);
+    const float fade = smoothstep(start, limits[cascade], viewDepth);
+    if (fade > 0) lit = lerp(lit, cascade + 1 < kCascadeCount ? cascadeShadow(surface, cascade + 1, facing) : 1, fade);
+    return lit;
+}
+
+// Fora do que a câmera vê também há sol: o mapa largo cobre tudo em volta dela, com menos detalhe.
+float sunAnywhere(Surface surface, float facing, bool sharp) {
+    for (uint i = sharp ? 0 : kCascadeCount; i < kSunMaps; ++i) {
+        const float3 place = mul(push.frame->shadowViewProjection[i], float4(surface.position, 1)).xyz;
+        if (any(abs(place.xy) > 0.98) || place.z < 0 || place.z > 1) continue;
+        if (i < kCascadeCount) return cascadeShadow(surface, i, facing);
+        const ShadowMap map = { push.frame->wideShadowMap, 1.0 / kWideShadow };
+        return shadowAt(map, push.frame->shadowViewProjection[i], 0, surface, push.frame->wideTexel, facing);
+    }
+    return 1;
+}
+
+// ---- luz direta
+
+// Lambert + GGX (Smith correlacionado, Fresnel de Schlick).
+Lit direct(Surface surface, float3 toLight, float3 color) {
+    const float3 middle = normalize(toLight + surface.toEye);
+    const float light = saturate(dot(surface.normal, toLight));
+    const float eye = abs(dot(surface.normal, surface.toEye)) + 1e-4;
+    const float along = saturate(dot(surface.normal, middle));
+    const float across = saturate(dot(toLight, middle));
+
+    const float alpha = surface.roughness * surface.roughness;
+    const float squared = alpha * alpha;
+    const float spread = (along * squared - along) * along + 1;
+    const float shape = squared / (spread * spread);
+    const float hidden = 0.5 / (light * sqrt(eye * eye * (1 - squared) + squared) +
+                                eye * sqrt(light * light * (1 - squared) + squared));
+    const float3 fresnel = surface.specular + (1 - surface.specular) * pow(1 - across, 5);
+
+    Lit lit;
+    lit.diffuse = surface.diffuse * color * light;
+    lit.specular = fresnel * (shape * hidden * light) * color;
+    return lit;
+}
+
+// ---- lâmpadas
+
+float3 toLampFrom(Lamp lamp, float3 position) { return normalize(lamp.position - position + 1e-6); }
+
+// Sombra de uma luz com tamanho: procura quem a tapa e, quanto mais longe ele está da superfície, mais espalha a borda.
+float sizedShadow(ShadowMap map, float4x4 toMap, uint layer, Surface surface, float texel, float facing, float size) {
+    const uint kSearch = 12, kTaps = 28;
+    const float kTurn = 2.399963;
+    const float3 offset = surface.flat * texel * 1.6 * (1 + 2 * (1 - facing));
+    const float4 projected = mul(toMap, float4(surface.position + offset, 1));
+    const float3 place = projected.xyz / projected.w; // a profundidade é invertida: maior = mais perto da luz
+    const float2 uv = place.xy * float2(0.5, -0.5) + 0.5;
+    const float widest = clamp(size / texel, 2, 22);
+    const float side = 1 / map.texelUv;
+    float sum = 0, found = 0;
+    for (uint i = 0; i < kSearch; ++i) {
+        const float r = widest * sqrt((i + 0.5) / kSearch), a = i * kTurn;
+        const int2 at = int2(clamp((uv + float2(cos(a), sin(a)) * r * map.texelUv) * side, 0, side - 1));
+        const float depth = depthTextures[map.texture].Load(int4(at, layer, 0));
+        if (depth <= place.z) continue;
+        sum += depth;
+        ++found;
+    }
+    if (found == 0) return 1;
+    const float spread = clamp(size * (sum / found / place.z - 1) / texel, 1.2, 22);
+    float lit = 0;
+    for (uint i = 0; i < kTaps; ++i) {
+        const float r = spread * sqrt((i + 0.5) / kTaps), a = i * kTurn + 0.6;
+        lit += shadowTap(map, uv + float2(cos(a), sin(a)) * r * map.texelUv, layer, place.z);
+    }
+    return lit / kTaps;
+}
+
+float lampVisibility(Lamp lamp, Surface surface, float3 toLamp, float distance) {
+    if (lamp.shadowLayer == 0) return 1;
+    uint layer = lamp.shadowLayer - 1;
+    const float3 ray = -toLamp * distance;
+    float along = dot(ray, lamp.direction);
+    if (lamp.shadowFaces > 1) { // +X -X +Y -Y +Z -Z
+        const float3 size = abs(ray);
+        along = max(size.x, max(size.y, size.z));
+        if (along == size.x) layer += ray.x > 0 ? 0 : 1;
+        else if (along == size.y) layer += ray.y > 0 ? 2 : 3;
+        else layer += ray.z > 0 ? 4 : 5;
+    }
+    const ShadowMap map = { push.frame->lampShadowMap, push.frame->lampShadowTexelUv };
+    const float facing = saturate(dot(surface.normal, toLamp));
+    const float4x4 toMap = push.frame->lampShadowViewProjection[layer];
+    const float lit = lamp.size > 0 && push.frame->softShadows != 0
+        ? sizedShadow(map, toMap, layer, surface, lamp.shadowTexel * along, facing, lamp.size)
+        : shadowAt(map, toMap, layer, surface, lamp.shadowTexel * along, facing);
+    return lerp(1, lit, lamp.shadowStrength);
+}
+
+// Quanto da intensidade dela chega até ali, sem contar sombras.
+float lampReach(Lamp lamp, float3 position, out float3 toLamp, out float distance) {
+    const float3 offset = lamp.position - position;
+    const float squared = dot(offset, offset);
+    distance = sqrt(max(squared, 1e-6));
+    toLamp = offset / distance;
+    const float ratio = squared / (lamp.range * lamp.range);
+    if (ratio >= 1) return 0;
+    const float edge = 1 - ratio * ratio; // chega a zero no alcance
+    const float cone = saturate(dot(-toLamp, lamp.direction) * lamp.coneScale + lamp.coneOffset);
+    return edge * edge / (squared + 1) * cone * cone;
+}
+
+// Luz que chega de uma lâmpada, já com a sombra. Zero se não alcança.
+float3 lampArrival(Lamp lamp, Surface surface, out float3 toLamp) {
+    float distance;
+    const float strength = lampReach(lamp, surface.position, toLamp, distance);
+    if (strength <= 0 || lamp.painted > 0) return float3(0); // a das pintadas já está na cor do cenário
+    return lamp.color * (strength * lampVisibility(lamp, surface, toLamp, distance));
+}
+
+struct LampList { // trecho de FrameData::lampEntries
+    uint first;
+    uint count;
+};
+
+// Com várias amostras por pixel, o ponto pode cair fora do triângulo e até atrás da câmera: o max() mantém o índice válido.
+LampList lampsNear(float2 pixel, float viewDepth) {
+    const uint2 tile = min(uint2(pixel * push.frame->cellsPerPixel), kLampCells.xy - 1);
+    const uint slice = uint(clamp(log2(max(viewDepth, 1e-3)) * kLampSliceScale + kLampSliceBias, 0, kLampCells.z - 1));
+    const uint cell = push.frame->lampCells[(slice * kLampCells.y + tile.y) * kLampCells.x + tile.x];
+    const LampList list = { cell >> kLampCountBits, cell & ((1u << kLampCountBits) - 1) };
+    return list;
+}
+
+// Quanto resta, neste ponto, da luz que o cenário já traz na cor: quem se move tapa a parte das lâmpadas pintadas que ele encobre. pixel e viewDepth, como em
+// lampsNear().
+float paintedLeft(Surface surface, float2 pixel, float viewDepth) {
+    if (push.frame->paintedLamps == 0) return 1;
+    const LampList list = lampsNear(pixel, viewDepth);
+    float covered = 0; // há sombra aqui? Em quase todo lugar, não
+    for (uint i = 0; i < list.count && covered <= 0; ++i) {
+        const Lamp lamp = push.frame->lamps[push.frame->lampEntries[list.first + i]];
+        if (lamp.painted <= 0 || lamp.shadowLayer == 0) continue;
+        float3 toLamp;
+        float distance;
+        if (lampReach(lamp, surface.position, toLamp, distance) <= 0 || dot(surface.flat, toLamp) <= -0.15) continue;
+        covered += 1 - lampVisibility(lamp, surface, toLamp, distance);
+    }
+    if (covered <= 0) return 1;
+    float total = 0, lost = 0, others = 0;
+    for (uint i = 0; i < list.count; ++i) {
+        Lamp lamp = push.frame->lamps[push.frame->lampEntries[list.first + i]];
+        if (lamp.painted <= 0 || lamp.shadowLayer == 0) continue; // as outras fazem parte da luz que vem de outros lados
+        float3 toLamp;
+        float distance;
+        const float facing = saturate(dot(surface.flat, toLampFrom(lamp, surface.position)) * 0.85 + 0.15);
+        float light = lampReach(lamp, surface.position, toLamp, distance) * facing * max(lamp.color.r, max(lamp.color.g, lamp.color.b)) * lamp.shadowStrength;
+        if (light <= 0) continue;
+        lamp.shadowStrength = 1; // já pesou acima
+        const uint movers = lamp.shadowLayer;
+        if (lamp.sceneryLayer != 0) { // onde o cenário a esconde, não há luz dela para tapar
+            lamp.shadowLayer = lamp.sceneryLayer;
+            const float size = lamp.size;
+            lamp.size = 0;
+            light *= lampVisibility(lamp, surface, toLamp, distance);
+            lamp.size = size;
+        }
+        total += light;
+        others += light * lamp.painted;
+        lamp.shadowLayer = movers;
+        lost += light * (1 - lampVisibility(lamp, surface, toLamp, distance));
+    }
+    if (total <= 0) return 1;
+    const float left = 1 - lost / (total + others / total);
+    return left * left; // na medida da tela, em que o cenário foi pintado
+}
+
+Lit lampLight(Surface surface, float2 pixel, float viewDepth) {
+    Lit sum = {float3(0), float3(0)};
+    if (push.frame->lampCount == 0) return sum;
+    const LampList list = lampsNear(pixel, viewDepth);
+    for (uint i = 0; i < list.count; ++i) {
+        const Lamp lamp = push.frame->lamps[push.frame->lampEntries[list.first + i]];
+        float3 toLamp;
+        const float3 color = lampArrival(lamp, surface, toLamp);
+        if (!any(color > 0) || dot(surface.normal, toLamp) <= 0) continue;
+        const Lit lit = direct(surface, toLamp, color);
+        sum.diffuse += lit.diffuse;
+        sum.specular += lit.specular;
+    }
+    return sum;
+}
+
+// Tudo o que ilumina a superfície: ambiente, sol e lâmpadas.
+Lit lightOn(Surface surface, float2 pixel, float viewDepth, bool mirrors) {
+    Lit lit = ambientLight(surface, occlusionAt(pixel, viewDepth), mirrors);
+    const float facing = dot(surface.normal, push.frame->toSun.xyz);
+    if (facing > 0) {
+        const Lit sun = direct(surface, push.frame->toSun.xyz,
+                               push.frame->sunColor.rgb * sunVisibility(surface, viewDepth, facing));
+        lit.diffuse += sun.diffuse;
+        lit.specular += sun.specular;
+    }
+    const Lit lamps = lampLight(surface, pixel, viewDepth);
+    lit.diffuse += lamps.diffuse;
+    lit.specular += lamps.specular;
+    return lit;
+}
+
+// Luz da cena em um ponto no ar, que espalha por igual para todos os lados.
+float3 lightInAir(float3 place, float2 pixel, float viewDepth) {
+    Surface surface;
+    surface.position = place;
+    surface.normal = float3(0); // não há superfície de que se afastar
+    surface.flat = float3(0);
+    surface.toEye = float3(0);
+    surface.diffuse = float3(1);
+    surface.specular = float3(0);
+    surface.roughness = 1;
+    const float3 even = lerp(push.frame->ambientGround.rgb, push.frame->ambientSky.rgb, 0.6);
+    const Around open = {even, even, 1, 0};
+    float3 light = lightAround(place, float3(0), float3(0), float3(0), float3(0, 1, 0), false, open).light;
+    light += push.frame->sunColor.rgb * (0.5 * sunVisibility(surface, viewDepth, 1));
+    if (push.frame->lampCount == 0) return light;
+    const LampList list = lampsNear(max(pixel, 0), viewDepth);
+    for (uint i = 0; i < list.count; ++i) {
+        float3 toLamp;
+        light += lampArrival(push.frame->lamps[push.frame->lampEntries[list.first + i]], surface, toLamp) * 0.5;
+    }
+    return light;
+}
+
+// Parte da cor que a névoa cobre.
+float fogAmount(float distance) {
+    const float density = max(distance - push.frame->focus, 0) * push.frame->horizon.w;
+    return 1 - exp(-density * density);
+}

@@ -1,0 +1,401 @@
+// O que há em volta de um ponto: a luz indireta das sondas e o panorama visto da câmera.
+// Depende de textures.slangh e de push.frame.
+static const int kProbesWide = 16; // LightProbes
+static const int kProbesHigh = 8;
+static const float3 kProbeShift = float3(0.25, 0.35, 0.25);
+static const float kEnough = 0.12; // peso das quatro sondas de sempre abaixo do qual as outras ajudam
+static const uint kLightTexels = 6; // por lado de cada sonda, fora a moldura de 1
+static const uint kSightTexels = 22;
+
+// Uma direção em um quadrado de -1 a 1: para cima fica no centro; para baixo, nos cantos.
+float2 squareOf(float3 direction) {
+    direction /= abs(direction.x) + abs(direction.y) + abs(direction.z);
+    const float2 flat = direction.xz;
+    if (direction.y >= 0) return flat;
+    return (1 - abs(flat.yx)) * select(flat >= 0, float2(1), float2(-1));
+}
+
+// Aceita um pouco além do quadrado: lá continua o lado vizinho, para a moldura.
+float3 directionOf(float2 place) {
+    if (abs(place.x) > 1) place = float2(sign(place.x) * (2 - abs(place.x)), -place.y);
+    if (abs(place.y) > 1) place = float2(-place.x, sign(place.y) * (2 - abs(place.y)));
+    float3 direction = float3(place.x, 1 - abs(place.x) - abs(place.y), place.y);
+    if (direction.y < 0) direction.xz = (1 - abs(direction.zx)) * select(direction.xz >= 0, float2(1), float2(-1));
+    return normalize(direction);
+}
+
+// ---- sondas
+
+uint2 probeTile(uint level, int3 cell) {
+    const uint3 at = uint3(cell & int3(kProbesWide - 1, kProbesHigh - 1, kProbesWide - 1)); // o resto, também dos negativos
+    return uint2(at.y * kProbesWide + at.x, level * kProbesWide + at.z);
+}
+
+float4 readProbe(uint texture, uint2 tile, float2 square, uint texels) {
+    const float2 pixel = float2(tile * (texels + 2)) + 1 + (square * 0.5 + 0.5) * texels;
+    const float2 whole = float2((texels + 2) * kProbesWide) * float2(kProbesHigh, kProbeLevels);
+    return colorTextures[texture].SampleLevel(clampSampler, float3(pixel / whole, 0), 0);
+}
+
+struct Around {
+    float3 light;  // que chega à superfície
+    float3 mirror; // que vem da direção do reflexo, borrada
+    float open;    // quanto do céu se vê na direção do reflexo
+    float known;   // 0 = nenhuma sonda sabe
+};
+
+// Soma o que uma sonda diz a uma superfície. share: quanto ela conta pelo lugar.
+struct ProbeSum {
+    Around around;
+    float total;
+};
+
+struct ProbeQuery {
+    float3 position;
+    float3 seen; // um pouco para fora da superfície, para ela não esconder as sondas de si mesma
+    float3 flat;
+    float2 normalSquare;
+    float2 mirrorSquare;
+    bool mirrored;
+};
+
+void addProbe(inout ProbeSum sum, ProbeQuery query, uint level, int3 cell, float share) {
+    const uint2 tile = probeTile(level, cell);
+    const float spacing = push.frame->probeLevels[level].spacing;
+    const float3 place = (float3(cell) + kProbeShift) * spacing;
+    const float3 fromProbe = query.seen - place;
+    const float distance = max(length(fromProbe), 1e-3);
+    const float3 toward = fromProbe / distance;
+    const float4 sight = readProbe(push.frame->probeSight, tile, squareOf(toward), kSightTexels);
+    share *= saturate(sight.z);
+    if (share <= 0) return;
+    sum.around.known += share;
+    // As que estão atrás da própria superfície não a veem; atrás de uma parede, contam pouco.
+    const float facing = 0.5 - 0.5 * dot(toward, query.flat);
+    float weight = facing * facing + 0.2;
+    if (any(query.flat != 0)) weight *= max(smoothstep(-0.02, 0.06, dot(place - query.position, query.flat) / spacing), 1e-3);
+    const float beyond = distance - sight.x - min(0.05 * spacing + 0.02, 0.12); // a folga cobre o que a medida arredonda
+    if (beyond > 0) {
+        const float variance = clamp(sight.y - sight.x * sight.x, 1e-3 * sight.x * sight.x, 0.04 * sight.x * sight.x); // o céu ao lado de um muro a faria enorme
+        const float chance = saturate(variance / (variance + beyond * beyond) * 2 - 1); // o resto seria vazamento
+        weight *= max(chance * chance * chance, 0.002);
+    }
+    if (weight < 0.2) weight *= weight * weight * 25; // some aos poucos, em vez de deixar um resto de luz passar
+    weight *= share;
+    sum.around.light += readProbe(push.frame->probeLight, tile, query.normalSquare, kLightTexels).rgb * weight;
+    if (query.mirrored) {
+        sum.around.mirror += readProbe(push.frame->probeLight, tile, query.mirrorSquare, kLightTexels).rgb * weight;
+        sum.around.open += saturate(readProbe(push.frame->probeSight, tile, query.mirrorSquare, kSightTexels).z - 1) * weight;
+    }
+    sum.total += weight;
+}
+
+Around averaged(ProbeSum sum) {
+    const float scale = 1 / max(sum.total, 1e-12);
+    const Around result = {sum.around.light * scale, sum.around.mirror * scale, sum.around.open * scale, sum.around.known};
+    return result;
+}
+
+// normal zero = no ar, sem superfície. mirrored: calcular mirror e open.
+// flat: a superfície sem o relevo da textura.
+Around probesAt(uint level, float3 position, float3 normal, float3 flat, float3 toEye, float3 mirror, bool mirrored) {
+    const float spacing = push.frame->probeLevels[level].spacing;
+    ProbeQuery query;
+    query.position = position;
+    query.seen = position + (flat + toEye * 0.5) * min(spacing * 0.2, 0.5);
+    query.flat = flat;
+    query.normalSquare = squareOf(any(normal != 0) ? normal : float3(0, 1, 0));
+    query.mirrorSquare = mirrored ? squareOf(mirror) : float2(0);
+    query.mirrored = mirrored;
+    const float3 place = query.seen / spacing - kProbeShift;
+    const int3 corner = int3(floor(place));
+    const float3 blend = place - floor(place);
+
+    // Das oito em volta, bastam as quatro do tetraedro em que o ponto está: metade da conta, e sem degraus.
+    const float most = max(blend.x, max(blend.y, blend.z)), least = min(blend.x, min(blend.y, blend.z));
+    const float middle = blend.x + blend.y + blend.z - most - least;
+    const int3 along = blend.x == most ? int3(1, 0, 0) : blend.y == most ? int3(0, 1, 0) : int3(0, 0, 1);
+    const int3 across = blend.z == least ? int3(1, 1, 0) : blend.y == least ? int3(1, 0, 1) : int3(0, 1, 1);
+    const Around nothing = {float3(0), float3(0), 0, 0};
+    ProbeSum few = {nothing, 0};
+    addProbe(few, query, level, corner, 1 - most);
+    addProbe(few, query, level, corner + along, most - middle);
+    addProbe(few, query, level, corner + across, middle - least);
+    addProbe(few, query, level, corner + 1, least);
+    const float missing = saturate(1 - few.total / kEnough);
+    if (missing <= 0) return averaged(few);
+
+    // Perto de paredes, elas podem estar todas do outro lado: aí entram as oito, aos poucos.
+    ProbeSum all = {nothing, 0};
+    for (int i = 0; i < 8; ++i) {
+        const int3 offset = int3(i & 1, i >> 1 & 1, i >> 2);
+        const float3 near = lerp(1 - blend, blend, float3(offset));
+        addProbe(all, query, level, corner + offset, near.x * near.y * near.z + 1e-4);
+    }
+    // Soma antes de dividir: o pouco que passou por uma parede continua pouco.
+    few.around.light += all.around.light * missing;
+    few.around.mirror += all.around.mirror * missing;
+    few.around.open += all.around.open * missing;
+    few.around.known = lerp(few.around.known, all.around.known, missing);
+    few.total += all.total * missing;
+    return averaged(few);
+}
+
+
+// Quanto uma grade vale em um ponto: some no último espaçamento, antes de acabar.
+float gridShare(uint level, float3 position) {
+    const ProbeLevel grid = push.frame->probeLevels[level];
+    const float3 place = position / grid.spacing - kProbeShift - float3(grid.first);
+    const float3 last = float3(kProbesWide - 1, kProbesHigh - 1, kProbesWide - 1);
+    const float3 inside = min(place, last - place);
+    return saturate(min(inside.x, min(inside.y, inside.z)) - 0.25);
+}
+
+// Junta as grades. O que nenhuma souber fica com otherwise.
+Around lightAround(float3 position, float3 normal, float3 flat, float3 toEye, float3 mirror, bool mirrored, Around otherwise) {
+    Around sum = {float3(0), float3(0), 0, 0};
+    if (push.frame->indirect <= 0) return otherwise;
+    float left = 1;
+    for (uint level = 0; level < kProbeLevels && left > 0.01; ++level) {
+        const float share = gridShare(level, position);
+        if (share <= 0) continue;
+        const Around found = probesAt(level, position, normal, flat, toEye, mirror, mirrored);
+        const float weight = left * share * saturate(found.known * 40);
+        sum.light += found.light * weight;
+        sum.mirror += found.mirror * weight;
+        sum.open += found.open * weight;
+        left -= weight;
+    }
+    sum.known = 1 - left;
+    const float kept = sum.known * push.frame->indirect;
+    const float scale = push.frame->indirect;
+    sum.light = sum.light * scale + otherwise.light * (1 - kept);
+    sum.mirror = sum.mirror * scale + otherwise.mirror * (1 - kept);
+    sum.open = sum.open * scale + otherwise.open * (1 - kept);
+    return sum;
+}
+
+// ---- panorama
+
+float2 panoramaUv(float3 direction, uint level) {
+    const float size = float(push.frame->panoramaSize >> level);
+    return (1 + (squareOf(direction) * 0.5 + 0.5) * size) / (size + 2);
+}
+
+float3 panoramaColor(float3 direction, float level) {
+    level = clamp(level, 0, push.frame->panoramaCount - 1);
+    const uint low = uint(level);
+    const uint high = min(low + 1, push.frame->panoramaCount - 1);
+    const float3 sharp = colorTextures[NonUniformResourceIndex(push.frame->panorama[low])].SampleLevel(clampSampler, float3(panoramaUv(direction, low), 0), 0).rgb;
+    const float3 blurred = colorTextures[NonUniformResourceIndex(push.frame->panorama[high])].SampleLevel(clampSampler, float3(panoramaUv(direction, high), 0), 0).rgb;
+    return lerp(sharp, blurred, level - low);
+}
+
+// O nível com o borrado de uma aspereza. spread: 1 = o que se reflete está muito longe da câmera; perto, borra menos.
+float panoramaLevel(float roughness, float spread) {
+    return log2(max(roughness * roughness * spread * push.frame->panoramaSize / 3.5, 1));
+}
+
+// Um ponto e a direção para onde o reflexo vai, dentro de um dos oito cantos do espaço (signs): no quadrado e na
+// proximidade, o caminho é uma linha reta.
+float3 tracePlace(float3 place, float3 signs) {
+    const float size = max(dot(place, signs), 1e-4);
+    const float2 flat = signs.y > 0 ? place.xz / size : (1 - signs.zx * place.zx / size) * signs.xz;
+    return float3((flat * 0.5 + 0.5) * push.frame->panoramaSize, 1 / size);
+}
+
+// Entre duas coisas não há superfície: a passagem de uma para a outra fica curta. even: não há bordas por perto.
+float traceCloseness(float2 texel, bool even) {
+    const float size = push.frame->panoramaSize;
+    const float found = colorTextures[push.frame->panorama[0]].SampleLevel(clampSampler, float3((texel + 1) / (size + 2), 0), 0).a;
+    if (even) return found;
+    const float2 range = colorTextures[push.frame->trace[0]].SampleLevel(clampSampler, float3(texel / size, 0), 0).zw;
+    const float width = range.x - range.y;
+    if (width < 0.3 * range.x) return found;
+    const float sharp = range.y + width * saturate(((found - range.y) / width - 0.5) * 12 + 0.5);
+    return lerp(found, sharp, smoothstep(0.3, 0.6, width / range.x));
+}
+
+float3 traceColor(float2 texel, float level) {
+    return panoramaColor(directionOf(texel / push.frame->panoramaSize * 2 - 1), level);
+}
+
+// Uma coisa fina, borrada, traria junto a cor do que está muito atrás dela: aí vale um nível mais nítido.
+float clearLevel(float2 texel, float distance, float level) {
+    if (level < 1) return level;
+    const uint near = min(uint(level + 0.5), push.frame->panoramaCount - 1);
+    const float2 place = (texel / float(1u << near) + 1) / ((push.frame->panoramaSize >> near) + 2);
+    const float closeness = colorTextures[NonUniformResourceIndex(push.frame->panorama[near])].SampleLevel(clampSampler, float3(place, 0), 0).a;
+    return level * smoothstep(0.2, 0.9, closeness * distance);
+}
+
+// A cor do que foi atingido. Na borda de uma coisa, a imagem já mistura a cor do que está atrás: lê um pouco mais para dentro.
+float3 hitColor(float2 texel, float level) {
+    const uint near = min(uint(level + 0.5), push.frame->panoramaCount - 1);
+    const float reach = float(1u << near);
+    const float whole = (push.frame->panoramaSize >> near) + 2;
+    const float2 place = (texel / reach + 1) / whole;
+    const float step = 0.75 / whole;
+    const Texture2DArray<float4> image = colorTextures[NonUniformResourceIndex(push.frame->panorama[near])];
+    const float right = image.SampleLevel(clampSampler, float3(place.x + step, place.y, 0), 0).a;
+    const float left = image.SampleLevel(clampSampler, float3(place.x - step, place.y, 0), 0).a;
+    const float down = image.SampleLevel(clampSampler, float3(place.x, place.y + step, 0), 0).a;
+    const float up = image.SampleLevel(clampSampler, float3(place.x, place.y - step, 0), 0).a;
+    const float2 slope = float2(right - left, down - up);
+    const float steep = length(slope);
+    const float inside = smoothstep(0.1, 0.4, steep / max(max(max(right, left), max(up, down)), 1e-6));
+    return traceColor(texel + slope / max(steep, 1e-6) * (inside * reach), level);
+}
+
+// Segue o reflexo pelo panorama, que sabe a que distância está cada coisa vista da câmera. Anda de uma vez os quadrados
+// em que não há em que bater. a = certeza de ter achado. edges: passou por alguma borda, e um ponto ao lado pode ver outra coisa.
+float4 panoramaRay(float3 position, float3 normal, float3 mirror, float roughness, out bool edges) {
+    edges = false;
+    static const uint kTurns = 160;
+    const float size = push.frame->panoramaSize;
+    const int widest = int(push.frame->traceCount) - 1;
+    const float3 start = position - push.frame->panoramaCenter;
+
+    const float3 turns = select(start * mirror < 0, -start / mirror, float3(1e9)); // onde o caminho muda de canto
+
+    float3 color = float3(0);
+    float left = 1;       // o que falta para a cor inteira
+    float held = 0;       // quanto já se aceitou do que está tapando agora
+    bool behind = false;  // passa por trás do que se vê
+    float2 edge = float2(0); // onde sumiu
+    int level = 2;
+    uint turn = 0;
+    float to = 0;
+    bool last = false;
+    for (uint part = 0; part < 4 && !last && turn < kTurns; ++part) {
+        const float from = to;
+        const float3 later = select(turns > from + 1e-5, turns, float3(1e9));
+        to = min(later.x, min(later.y, later.z));
+        last = to >= 1e9;
+        const float3 signs = select(start + mirror * (last ? from + 1 + from : (from + to) * 0.5) >= 0, float3(1), float3(-1));
+        const float3 first = tracePlace(start + mirror * from, signs);
+        float3 end = tracePlace(last ? mirror : start + mirror * to, signs);
+        if (last) end.z = 0;
+        const float3 whole = end - first;
+        const float texels = max(abs(whole.x), abs(whole.y));
+        if (texels < 1e-3) continue;
+        const float nudge = 0.02 / texels;
+        const float2 inverse = 1 / select(abs(whole.xy) < 1e-6, float2(1e-6), whole.xy);
+        float along = 0;
+        float known = -1, knownSeen = 0; // a última leitura serve para o quadrado seguinte
+        while (along < 1 && turn < kTurns) {
+            ++turn;
+            const float cell = float(1u << level);
+            const float2 at = floor((first.xy + whole.xy * (along + nudge)) / cell);
+            const float2 ends = ((at + select(whole.xy > 0, float2(1), float2(0))) * cell - first.xy) * inverse;
+            const float next = min(max(min(ends.x, ends.y), along + nudge), 1);
+            // Só vale olhar o quadrado maior ao entrar em outro: neste, já se viu que há em que bater.
+            const float2 ahead = floor((first.xy + whole.xy * (next + nudge)) / cell);
+            const int wider = any(floor(ahead * 0.5) != floor(at * 0.5)) ? min(level + 1, widest) : level;
+            const int2 tile = clamp(int2(at), 0, int(size / cell) - 1);
+            const float2 range = colorTextures[NonUniformResourceIndex(push.frame->trace[level])].Load(int4(tile, 0, 0)).xy;
+            const float here = first.z + whole.z * along, there = first.z + whole.z * next;
+            const float deepest = 1 / max(max(here, there), 1e-6); // a menor distância do caminho neste quadrado
+            if (min(here, there) >= range.x) { // na frente de tudo
+                if (behind) left *= 1 - held;
+                behind = false;
+                held = 0;
+                along = next;
+                level = wider;
+                continue;
+            }
+            const float thick = 0.2 + 0.04 * deepest;
+            const bool even = range.y > 0.7 * range.x; // uma coisa só, sem bordas
+            if (behind && even && range.y * (deepest - thick) > 1) { // atrás de tudo
+                along = next;
+                level = wider;
+                continue;
+            }
+            if (level > 0) {
+                --level;
+                continue;
+            }
+            edges = edges || !even;
+            const float2 texel = first.xy + whole.xy * along, following = first.xy + whole.xy * next;
+            const float seen = known == along ? knownSeen : traceCloseness(texel, even);
+            const float seenNext = traceCloseness(following, even);
+            known = next;
+            knownSeen = seenNext;
+            const float before = seen - here, after = seenNext - there;
+            const bool crosses = (before < 0) != (after < 0);
+            const float hit = crosses ? lerp(along, next, before / (before - after)) : next;
+            const float2 place = first.xy + whole.xy * hit;
+            const float distance = 1 / max(first.z + whole.z * hit, 1e-6);
+            const float3 toward = directionOf(place / size * 2 - 1);
+            const float3 ray = toward / (abs(toward.x) + abs(toward.y) + abs(toward.z)) * distance;
+            const float margin = 0.01 + distance * 3 / size;
+            const float height = dot(ray - start, normal); // o começo do caminho roça a própria superfície
+            const bool under = after > 0 && height > margin * 0.5;
+            if (under || (behind && crosses)) {
+                if (!behind) edge = place - whole.xy / texels * 1.5;
+                const float gap = distance - 1 / max(range.x, 1e-6); // até a mais próxima das superfícies que se misturam aqui
+                float sure = crosses && even ? 1 : 1 - smoothstep(0.5, 1, gap / thick);
+                sure *= smoothstep(margin * 0.5, margin, height);
+                if (sure > held) {
+                    const float blur = panoramaLevel(roughness, saturate(length(ray - start) / length(ray)));
+                    color += hitColor(place, clearLevel(place, distance, blur)) * (left * (sure - held));
+                    held = sure;
+                }
+                if (behind && !even && under && held < 1) {
+                    // Se o que aparece em seguida é uma superfície larga, já na frente do caminho, bateu nela enquanto não se via.
+                    const float3 step = whole / texels;
+                    const float3 at4 = first + whole * hit + step * 4;
+                    const float back = traceCloseness(at4.xy, false);
+                    const float2 around = colorTextures[push.frame->trace[0]].SampleLevel(clampSampler, float3(at4.xy / size, 0), 0).zw;
+                    if (back < 0.7 * seen && back > at4.z * 1.02 && around.y > 0.7 * around.x) {
+                        const float2 later = float2(traceCloseness(at4.xy + step.xy * 20, false), traceCloseness(at4.xy + step.xy * 45, false));
+                        if (all(abs(later - back) < 0.5 * back)) {
+                            const float close = 1 - smoothstep(1.15, 1.5, back / at4.z); // muito além dela, deve ter passado por trás
+                            if (close > held) {
+                                color += traceColor(at4.xy + step.xy * 12, 3) * (left * (close - held)); // só um palpite: sai borrado
+                                held = close;
+                            }
+                        }
+                    }
+                }
+                if (left * (1 - held) < 0.02) return float4(color / max(1 - left * (1 - held), 1e-3), 1);
+            }
+            level = wider;
+            behind = under; // quem sai por uma face à vista entrou por uma escondida: também conta como ter batido
+            if (!behind) {
+                left *= 1 - held;
+                held = 0;
+            }
+            along = next;
+        }
+    }
+    left *= 1 - held;
+    float known = 1;
+    if (!behind) color += panoramaColor(mirror, panoramaLevel(roughness, 1)) * left;
+    else { // o que se via logo antes de sumir é um bom palpite, cada vez pior
+        const float3 seen = directionOf(edge / size * 2 - 1);
+        known = 1 - left * (1 - smoothstep(0, 1, dot(seen, mirror)));
+        color += traceColor(edge, panoramaLevel(roughness, 1)) * (left - (1 - known));
+    }
+    return float4(color / max(known, 1e-3), known);
+}
+
+// Um raio perto do meio do pixel e, onde há bordas, mais um ou dois: a média suaviza o contorno.
+struct ReflectionSpread { // a mudança até o pixel ao lado e o de baixo
+    float3 positionX, positionY;
+    float3 mirrorX, mirrorY;
+};
+
+float4 panoramaReflection(float3 position, float3 normal, float3 mirror, float roughness, ReflectionSpread spread) {
+    float4 sum = float4(0);
+    uint rays = 1;
+    for (uint i = 0; i < rays; ++i) {
+        const float2 place = i == 0 ? float2(-0.1, 0.33) : i == 1 ? float2(0.33, -0.1) : float2(-0.33, -0.33);
+        const float3 toward = normalize(mirror + spread.mirrorX * place.x + spread.mirrorY * place.y);
+        bool edges;
+        const float4 found = panoramaRay(position + spread.positionX * place.x + spread.positionY * place.y, normal, toward, roughness, edges);
+        sum += float4(found.rgb * found.a, found.a);
+        if (edges && push.frame->panoramaSize > 1024) rays = roughness < 0.17 ? 3 : 1; // o que sai borrado dispensa
+    }
+    return float4(sum.rgb / max(sum.a, 1e-3), sum.a / rays);
+}

@@ -1,0 +1,13 @@
+engine_add_shaders(engine_shaders
+    capture.slang
+    depth.slang
+    grass.slang
+    occlusion.slang
+    particles.slang
+    post.slang
+    scene.slang
+    surroundings.slang
+    sky.slang
+    sprites.slang
+    terrain.slang
+    ui.slang)

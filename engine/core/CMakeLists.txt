@@ -1,0 +1,11 @@
+engine_add_module(core
+    SOURCES
+        src/base64.cpp
+        src/bytes.cpp
+        src/cli.cpp
+        src/cpu_time.cpp
+        src/file.cpp
+        src/fixed_step.cpp
+        src/json.cpp
+        src/log.cpp
+        src/string_id.cpp)

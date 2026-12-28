@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "settings": {},
+  "entities": [
+    {"networked":true,"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Portal"},"Body":{"trigger":true,"size":[1.2,3,0.6],"offset":[0,1.5,0]},"Script":{"asset":"portal.luau","values":{"scene":"main.json"}}},"children":[{"components":{"Transform":{"position":[-1.5,1.6,0],"scale":[0.6,3.2,0.6]},"Model":{"color":"#635F62"}}},{"components":{"Transform":{"position":[1.5,1.6,0],"scale":[0.6,3.2,0.6]},"Model":{"color":"#635F62"}}},{"components":{"Transform":{"position":[0,3.5,0],"scale":[3.8,0.6,0.8]},"Model":{"color":"#635F62"}}},{"components":{"Transform":{"position":[0,1.6,0],"scale":[2.4,3.2,0.1]},"Name":{"value":"Véu"},"Model":{"color":"#8060FF"},"Material":{"glow":1.5,"opacity":0.45}}},{"components":{"Transform":{"position":[0,0.1,0],"scale":[1,1,1]},"Name":{"value":"Brilho"},"Particles":{"rate":25,"life":1.6,"speed":1.6,"spread":10,"area":[2.2,0,0.3],"size":0.12,"endSize":0.02,"color":"#C0B0FF","endColor":"#6040FF","glow":4},"Light":{"color":"#9070FF","intensity":5,"range":8}}}]}
+  ]
+}

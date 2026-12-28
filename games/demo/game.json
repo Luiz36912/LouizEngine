@@ -1,0 +1,12 @@
+{
+  "name": "Demonstração",
+  "id": "demo",
+  "scene": "scenes/main.json",
+  "script": "game.luau",
+  "player": {
+    "Model": {"asset": "models/person.glb", "offset": [0, -1, 0], "rotation": [0, 180, 0]},
+    "Gait": {"walkSpeed": 2.2, "runSpeed": 8},
+    "Feet": {},
+    "Character": {"speed": 10, "jumpSpeed": 10, "jumpSound": "sounds/jump.wav", "landSound": "sounds/land.wav"}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "order": 1,
+  "elements": [
+    {"anchor": "top", "position": [0, 80], "size": [420, 0], "padding": 20, "gap": 10, "color": "#101318E0", "radius": 14,
+     "children": [
+      {"type": "text", "text": "Placar", "textSize": 26},
+      {"items": "players", "layout": "row", "align": "center", "gap": 12, "fill": "width", "padding": [12, 8],
+       "color": "#FFFFFF14", "radius": 8, "children": [
+        {"size": [14, 14], "radius": 7, "color": "{color}"},
+        {"type": "text", "text": "{index}. {name}", "fill": "width"},
+        {"type": "text", "text": "{coins}"}
+      ]}
+    ]}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "settings": {},
+  "entities": [
+    {"components":{"Transform":{"position":[0,0,0],"scale":[1,1,1]},"Name":{"value":"Tocha"}},"children":[{"components":{"Transform":{"position":[0,0.7,0],"scale":[0.16,1.4,0.16]},"Model":{"color":"#5A3A22"},"Body":{}}},{"components":{"Transform":{"position":[0,1.45,0],"scale":[1,1,1]},"Name":{"value":"Chama"},"Particles":{"rate":45,"life":0.7,"speed":1.3,"spread":18,"area":[0.15,0,0.15],"size":0.38,"endSize":0.06,"color":"#FFB040","endColor":"#FF3000","opacity":0.6,"glow":3}}},{"components":{"Transform":{"position":[0,1.9,0],"scale":[1,1,1]},"Name":{"value":"Luz"},"Light":{"color":"#FF9040","intensity":6,"range":11}}}]}
+  ]
+}

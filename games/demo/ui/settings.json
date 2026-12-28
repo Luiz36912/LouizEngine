@@ -1,0 +1,32 @@
+{
+  "modal": true,
+  "order": 2,
+  "back": "menu",
+  "elements": [
+    {"fill": "both", "color": "#00000099"},
+    {"anchor": "center", "size": [460, 0], "padding": 28, "gap": 12, "color": "#1B1F27F2", "radius": 16, "children": [
+      {"type": "text", "text": "Configurações", "textSize": 32, "align": "center", "fill": "width"},
+      {"layout": "row", "gap": 12, "align": "center", "children": [
+        {"type": "text", "text": "Qualidade", "textSize": 18, "size": [150, 0]},
+        {"type": "button", "text": "<  {@quality|auto=automática|low=baixa|medium=média|high=alta}  >", "left": "@previous quality", "right": "@next quality", "color": "#3A404C", "size": [240, 40]}
+      ]},
+      {"layout": "row", "gap": 12, "align": "center", "children": [
+        {"type": "text", "text": "Tela", "textSize": 18, "size": [150, 0]},
+        {"type": "button", "text": "<  {@fullscreen|true=cheia|false=janela}  >", "left": "@previous fullscreen", "right": "@next fullscreen", "color": "#3A404C", "size": [240, 40]}
+      ]},
+      {"layout": "row", "gap": 12, "align": "center", "children": [
+        {"type": "text", "text": "Legendas", "textSize": 18, "size": [150, 0]},
+        {"type": "button", "text": "<  {@subtitles|true=sim|false=não}  >", "left": "@previous subtitles", "right": "@next subtitles", "color": "#3A404C", "size": [240, 40]}
+      ]},
+      {"layout": "row", "gap": 12, "align": "center", "children": [
+        {"type": "text", "text": "Volume: {@volume}", "textSize": 18, "size": [150, 0]},
+        {"type": "slider", "name": "volume", "value": "{@volume}", "click": "@set volume", "size": [240, 24]}
+      ]},
+      {"layout": "row", "gap": 12, "align": "center", "children": [
+        {"type": "text", "text": "Brilho: {@brightness}", "textSize": 18, "size": [150, 0]},
+        {"type": "slider", "name": "brightness", "value": "{@brightness}", "min": 50, "max": 150, "click": "@set brightness", "size": [240, 24]}
+      ]},
+      {"type": "button", "text": "Voltar", "click": "menu", "fill": "width"}
+    ]}
+  ]
+}

@@ -1,0 +1,49 @@
+// Cena vista de um ponto para todos os lados, com várias vistas na mesma imagem. Cor e distância; negativa = o verso
+// de uma superfície, que só se vê de dentro das coisas; 0 = céu. Depende de lighting.slangh.
+
+// Eixos de cada lado: direita, cima e frente.
+float3x3 faceAxes(uint face) {
+    const float side = (face & 1) == 0 ? 1 : -1;
+    if (face < 2) return float3x3(float3(0, 0, side), float3(0, 1, 0), float3(side, 0, 0));
+    if (face < 4) return float3x3(float3(0, 0, -side), float3(1, 0, 0), float3(0, side, 0));
+    return float3x3(float3(-side, 0, 0), float3(0, 1, 0), float3(0, 0, side));
+}
+
+struct CapturePlace {
+    float4 position;
+    float edges[4]; // negativas fora da vista
+};
+
+CapturePlace capturePlace(CaptureFace view, float3 world) {
+    const float3 seen = mul(faceAxes(view.face), world - view.center);
+    CapturePlace place;
+    place.edges = {seen.z + seen.x, seen.z - seen.x, seen.z + seen.y, seen.z - seen.y};
+    place.position = float4(seen.xy * view.scale + view.offset * seen.z, 0.005, seen.z); // bem perto: um ponto pode estar rente a uma parede
+    return place;
+}
+
+// Só o que se espalha para todos os lados: brilhos dependem de quem olha.
+float4 captured(CaptureFace view, float3 world, float3 normal, float3 color, float glow, float distance) {
+    Surface surface;
+    surface.position = world;
+    surface.normal = normal;
+    surface.flat = normal;
+    surface.toEye = float3(0);
+    surface.diffuse = min(color, 0.95);
+    surface.specular = float3(0);
+    surface.roughness = 1;
+    const float3 open = openLight(normal);
+    // Enquanto as sondas não sabem, conta só a luz direta: em lugares fechados, a do céu demoraria a sumir.
+    const bool inside = push.frame->indirect > 0 && gridShare(kProbeLevels - 1, world) >= 1;
+    const Around otherwise = {inside ? float3(0) : open, float3(0), 0, 0};
+    float3 light = lightAround(world, normal, normal, float3(0), normal, false, otherwise).light;
+    const float facing = dot(normal, push.frame->toSun.xyz);
+    if (facing > 0 && any(push.frame->sunColor.rgb > 0))
+        light += push.frame->sunColor.rgb * (facing * sunAnywhere(surface, facing, view.sharp != 0));
+    for (uint i = 0; i < view.lampCount; ++i) {
+        float3 toLamp;
+        const float3 arrival = lampArrival(view.lamps[i], surface, toLamp);
+        light += arrival * saturate(dot(normal, toLamp));
+    }
+    return float4(min(surface.diffuse * light + color * glow, 60), max(distance, 1e-3));
+}

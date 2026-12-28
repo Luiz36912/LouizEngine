@@ -1,0 +1,10 @@
+{
+  "modal": true,
+  "order": 5,
+  "back": "videoEnd",
+  "elements": [
+    {"fill": "both", "color": "#000000"},
+    {"type": "video", "video": "videos/intro.avi", "fill": "both", "end": "videoEnd"},
+    {"type": "text", "text": "Esc: pular", "anchor": "topRight", "position": [-20, 20], "textSize": 16, "color": "#FFFFFF99", "shadow": true}
+  ]
+}

@@ -1,0 +1,93 @@
+// Dados de cada desenho de objetos.
+#include "frame.slangh"
+
+struct PushConstants {
+    FrameData* frame;
+    Vertex* vertices;
+    Instance* instances;
+    uint* visible; // índices em instances
+    uint matrix;
+    uint boneCount; // por pose; 0 = malha sem ossos
+    SkinVertex* skin; // só com ossos, assim como bones
+    Bone* bones;
+    CaptureFace* captures; // só nas capturas, em que visible traz a vista nos 10 bits de cima
+    uint* paints; // cor própria de cada osso em cada pose; só com colored
+    uint colored; // 1 = há paints; 2 = há tints. Comparar os endereços pediria inteiros de 64 bits à placa
+    uint shapeCounts; // formas que mexem na malha e, nos 16 bits de cima, quantas o modelo tem
+    ShapeVertex* shapes; // só com shapeCounts: em normal, qual é cada uma; depois, por vértice, uma para cada uma delas
+    float* weights; // o peso de cada forma do modelo em cada pose
+    uint* tints; // idem paints: a parte continua iluminada
+};
+
+[[vk::push_constant]] ConstantBuffer<PushConstants> push;
+
+float3 rotate(float4 q, float3 v) {
+    const float3 t = 2 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+float3 toWorld(Instance instance, float3 position) {
+    return rotate(instance.rotation, position * instance.scale) + instance.position;
+}
+
+// Onde o vértice cai nas imagens do objeto, que podem estar correndo sobre ele.
+float2 imagePlace(uint vertexIndex, Instance instance) {
+    return push.vertices[vertexIndex].uv - float2(instance.shift & 0xFFFF, instance.shift >> 16) / 65536;
+}
+
+// O osso, em cada pose, da parte a que o vértice pertence.
+uint partOf(uint vertexIndex, Instance instance) {
+    return (instance.surface >> 16) * push.boneCount + (push.skin[vertexIndex].bones01 & 0xFFFF);
+}
+
+// A cor própria da parte a que o vértice pertence, sem luz; 0 = nenhuma.
+uint paintOf(uint vertexIndex, Instance instance) {
+    if ((push.colored & 1) == 0) return 0;
+    return push.paints[partOf(vertexIndex, instance)];
+}
+
+// A cor que multiplica a dela, com luz.
+uint tintOf(uint vertexIndex, Instance instance) {
+    if ((push.colored & 2) == 0) return 0xFFFFFFFF;
+    return push.tints[partOf(vertexIndex, instance)];
+}
+
+// Vértice já na pose da instância, ainda no espaço do modelo.
+struct PosedVertex {
+    float3 position;
+    float3 normal;
+};
+
+PosedVertex posed(uint vertexIndex, Instance instance) {
+    const Vertex vertex = push.vertices[vertexIndex];
+    PosedVertex result = { vertex.position, unpackSnorm4x8ToFloat(vertex.normal).xyz };
+    if (push.boneCount == 0) return result;
+
+    const uint shapes = push.shapeCounts & 0xFFFF;
+    const uint weightsAt = (instance.surface >> 16) * (push.shapeCounts >> 16);
+    for (uint shape = 0; shape < shapes; ++shape) {
+        const float weight = push.weights[weightsAt + push.shapes[shape].normal];
+        if (weight == 0) continue;
+        const ShapeVertex change = push.shapes[(vertexIndex + 1) * shapes + shape];
+        const int3 turn = int3(uint3(change.normal << 22, change.normal << 12, change.normal << 2)) >> 22;
+        result.position += change.position * weight;
+        result.normal += float3(turn) * (weight * 2.0 / 511.0);
+    }
+
+    const SkinVertex skin = push.skin[vertexIndex];
+    const uint first = (instance.surface >> 16) * push.boneCount;
+    const uint4 bones = first + uint4(skin.bones01 & 0xFFFF, skin.bones01 >> 16, skin.bones23 & 0xFFFF, skin.bones23 >> 16);
+    const float4 weights = unpackUnorm4x8ToFloat(skin.weights);
+    float4 rows[3];
+    for (uint i = 0; i < 3; ++i)
+        rows[i] = push.bones[bones.x].rows[i] * weights.x + push.bones[bones.y].rows[i] * weights.y +
+                  push.bones[bones.z].rows[i] * weights.z + push.bones[bones.w].rows[i] * weights.w;
+    const float4 position = float4(result.position, 1);
+    const float3 normal = result.normal;
+    result.position = float3(dot(rows[0], position), dot(rows[1], position), dot(rows[2], position));
+    // Os cofatores mantêm a normal perpendicular em partes esticadas; em partes espelhadas, trocam o sentido dela.
+    const float3 x = cross(rows[1].xyz, rows[2].xyz), y = cross(rows[2].xyz, rows[0].xyz), z = cross(rows[0].xyz, rows[1].xyz);
+    const float side = dot(rows[0].xyz, x) < 0 ? -1 : 1;
+    result.normal = float3(dot(x, normal), dot(y, normal), dot(z, normal)) * side;
+    return result;
+}
